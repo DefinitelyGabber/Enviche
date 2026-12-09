@@ -16,13 +16,13 @@ pipeline {
 
         stage('Syntax Verification') {
             steps {
-                sh 'python -m py_compile main.py test_main.py'
+                bat 'python -m py_compile main.py test_main.py'
             }
         }
 
         stage('Run Python Unit Tests') {
             steps {
-                sh 'python -m unittest test_main.py -v'
+                bat 'python -m unittest test_main.py -v'
             }
         }
     }
