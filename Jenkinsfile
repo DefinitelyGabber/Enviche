@@ -4,25 +4,29 @@ pipeline {
     stages {
         stage('Checkout Repository') {
             steps {
-                git branch: 'main', url: 'https://github.com/DefinitelyGabber/Enviche.git'
+                checkout scm
             }
         }
 
         stage('Install Dependencies') {
             steps {
-                sh 'pip install -r requirements.txt'
+                bat '''
+                    python -m venv .venv
+                    .venv\\Scripts\\python -m pip install --upgrade pip
+                    .venv\\Scripts\\pip install -r requirements.txt
+                '''
             }
         }
 
         stage('Syntax Verification') {
             steps {
-                sh 'python -m py_compile main.py test_main.py'
+                bat '.venv\\Scripts\\python -m py_compile main.py test_main.py'
             }
         }
 
         stage('Run Python Unit Tests') {
             steps {
-                sh 'python -m unittest test_main.py -v'
+                bat '.venv\\Scripts\\python -m unittest test_main.py -v'
             }
         }
     }
