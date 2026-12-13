@@ -1,5 +1,6 @@
 import ipaddress
 import os
+import sys
 import requests
 from dotenv import load_dotenv
 
@@ -8,6 +9,7 @@ load_dotenv()
 
 IPAPI_BASE_URL = os.getenv("IPAPI_BASE_URL", "https://ipapi.co").rstrip("/")
 OPEN_METEO_URL = os.getenv("OPEN_METEO_URL", "https://api.open-meteo.com/v1/forecast")
+WEBEX_URL = os.getenv("WEBEX_URL", "https://webexapis.com/v1/messages")
 WEBEX_TOKEN = os.getenv("WEBEX_TOKEN")
 WEBEX_ROOM_ID = os.getenv("WEBEX_ROOM_ID")
 
@@ -31,8 +33,20 @@ WEATHER_CODES = {
     63: "Moderate rain",
     65: "Heavy rain",
     80: "Rain showers",
+    82: "Violent rain showers",
     95: "Thunderstorm",
+    96: "Thunderstorm with slight hail",
+    99: "Thunderstorm with heavy hail",
 }
+
+SEVERE_WEATHER_CODES = (65, 82, 95, 96, 99)
+
+# HTTPS Enforcement
+def _require_https(url: str) -> str:
+    """Enforce HTTPS transport for all external REST API endpoints."""
+    if not url.lower().startswith("https://"):
+        raise ValueError(f"Insecure endpoint blocked (HTTPS required): {url}")
+    return url
 
 
 def validate_public_ip(ip_str: str) -> str:
@@ -47,9 +61,10 @@ def validate_public_ip(ip_str: str) -> str:
 
 
 def get_ip_geolocation(ip_address: str = "") -> dict:
-    """Query ipapi.co (with ipwho.is fallback on rate limit) over HTTPS and parse geolocation JSON."""
+    """Query ipapi.co (with ipwho.is fallback on rate limit/5xx) over HTTPS and parse JSON."""
+    base_url = _require_https(IPAPI_BASE_URL)
     headers = {"User-Agent": "MultiAPI-Env-Dashboard/1.0"}
-    url = f"{IPAPI_BASE_URL}/{ip_address}/json/" if ip_address else f"{IPAPI_BASE_URL}/json/"
+    url = f"{base_url}/{ip_address}/json/" if ip_address else f"{base_url}/json/"
 
     response = requests.get(url, headers=headers, timeout=10)
     if response.status_code == 200:
@@ -67,8 +82,13 @@ def get_ip_geolocation(ip_address: str = "") -> dict:
             "timezone": data.get("timezone", "UTC"),
         }
 
-    # Automatic fallback to ipwho.is if ipapi.co returns 429 Too Many Requests
-    fallback_url = f"https://ipwho.is/{ip_address}" if ip_address else "https://ipwho.is/"
+    # Fallback to ipwho.is only on rate limit (429) or upstream server errors (5xx)
+    if response.status_code != 429 and response.status_code < 500:
+        response.raise_for_status()
+
+    fallback_url = _require_https(
+        f"https://ipwho.is/{ip_address}" if ip_address else "https://ipwho.is/"
+    )
     fb_resp = requests.get(fallback_url, headers=headers, timeout=10)
     fb_resp.raise_for_status()
     fb_data = fb_resp.json()
@@ -92,13 +112,14 @@ def get_ip_geolocation(ip_address: str = "") -> dict:
 
 def get_site_weather(latitude: float, longitude: float) -> dict:
     """Query Open-Meteo over HTTPS using coordinates and parse weather JSON."""
+    weather_url = _require_https(OPEN_METEO_URL)
     params = {
         "latitude": latitude,
         "longitude": longitude,
         "current": "temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code",
     }
 
-    response = requests.get(OPEN_METEO_URL, params=params, timeout=10)
+    response = requests.get(weather_url, params=params, timeout=10)
     response.raise_for_status()
     data = response.json()
     current = data.get("current", {})
@@ -107,7 +128,7 @@ def get_site_weather(latitude: float, longitude: float) -> dict:
     wind_speed = current.get("wind_speed_10m", 0)
     temp = current.get("temperature_2m", 0)
 
-    if code in (65, 95) or wind_speed > 40:
+    if code in SEVERE_WEATHER_CODES or wind_speed > 40:
         advisory = "HOLD DISPATCH: Severe weather or high wind at site."
     elif temp > 38:
         advisory = "CAUTION: Extreme heat—verify cooling before provisioning."
@@ -178,7 +199,8 @@ def display_dashboard(geo: dict, weather: dict) -> None:
 
 
 def send_webex_summary(geo: dict, weather: dict, token: str = None, room_id: str = None) -> int:
-    """Post the site environment status report to a Cisco Webex Teams room."""
+    """Post the site environment status report to a Cisco Webex Teams room over HTTPS."""
+    webex_endpoint = _require_https(WEBEX_URL)
     auth_token = token or WEBEX_TOKEN
     target_room = room_id or WEBEX_ROOM_ID
     if not auth_token or not target_room:
@@ -202,7 +224,7 @@ def send_webex_summary(geo: dict, weather: dict, token: str = None, room_id: str
         "roomId": target_room,
         "markdown": markdown_msg,
     }
-    response = requests.post("https://webexapis.com/v1/messages", json=payload, headers=headers, timeout=10)
+    response = requests.post(webex_endpoint, json=payload, headers=headers, timeout=10)
     response.raise_for_status()
     return response.status_code
 
@@ -230,8 +252,10 @@ def main():
 
     except ValueError as err:
         print(f"{BOLD}{RED}[Input/Data Error]{RESET} {WHITE}{err}{RESET}")
+        sys.exit(1)
     except requests.RequestException as err:
         print(f"{BOLD}{RED}[API/Network Error]{RESET} {WHITE}{err}{RESET}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
