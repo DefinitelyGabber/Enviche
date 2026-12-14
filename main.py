@@ -130,7 +130,7 @@ def get_site_weather(latitude: float, longitude: float) -> dict:
     wind_speed = current.get("wind_speed_10m", 0)
     temp = current.get("temperature_2m", 0)
 
-    if code in SEVERE_WEATHER_CODES or wind_speed > 30:
+    if code in SEVERE_WEATHER_CODES or wind_speed > 20:
         advisory = "HOLD DISPATCH: Severe weather or high wind at site."
     elif temp > 38:
         advisory = "CAUTION: Extreme heat—verify cooling before provisioning."
