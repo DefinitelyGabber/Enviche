@@ -40,8 +40,6 @@ Enviche is a Python-based Command Line Interface (CLI) tool that correlates IP g
 
    | Variable | Description |
    | --- | --- |
-   | `IPAPI_BASE_URL` | Primary IP geolocation endpoint (`https://ipapi.co`) |
-   | `OPEN_METEO_URL` | Meteorological telemetry endpoint (`https://api.open-meteo.com/v1/forecast`) |
    | `WEBEX_TOKEN` | Your Cisco Webex bot Bearer token |
    | `WEBEX_ROOM_ID` | Target Cisco Webex Teams room/space ID |
 
